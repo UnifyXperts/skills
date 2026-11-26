@@ -12,7 +12,7 @@ App-agnostic. Point it at an app (and a staging site). It:
 3. **Generates** a full test catalog and the code to run it.
 4. **Runs** a test ladder from smoke up to breaking point, with an auto-abort guard.
 5. **Verifies** data integrity after every write test.
-6. **Reports** results, an issues register with evidence and fixes, and a baseline for regression runs.
+6. **Reports** a plain-language RESULTS.md (verdict, where it breaks, issue cards with file/function and exact fix, fix plan), plus the technical report, issues register and a regression baseline.
 
 Primary tool: **Locust** (Python, distributed master/worker, `FastHttpUser`). Frappe's own **Recorder** and the source code are used for root cause.
 
@@ -797,6 +797,107 @@ Static-scan candidates that the load results did not confirm are listed as **Inf
 ### `baseline.json`
 
 Per-endpoint p50/p95/p99, error rate, breakpoint users/RPS, run config and git commit of the app. On later runs, compare against it and flag regressions > 20% in the report.
+
+## Phase 8.5: Plain-language results (always)
+
+Every run ends with `results/<run_id>/RESULTS.md`, shown in chat as well. It is written so that a functional consultant or a client can read it, and a developer can fix from it, **without opening any raw logs**. Rules:
+
+- No unexplained jargon. When a technical term is needed (deadlock, p95, N+1, gunicorn worker), explain it in brackets once, in plain words.
+- Talk in **business flows and user actions** ("submitting a Delivery Note"), not endpoints, first. Put the endpoint/function in the developer part.
+- Every number has a meaning: "2.8 s (users notice a delay above 1 s)".
+- Every problem has: what the user sees → where in the code → why → exact fix → how to check the fix worked.
+
+### 1. Verdict (3–5 lines)
+
+```
+Can <app> on <site> handle <target> users?  → YES / YES AFTER FIXES / NO
+- Works well up to ~<x> users at the same time.
+- From ~<x> users, <business action> becomes slow (<x> s); at ~<x> users, <action> starts failing (<x>% of attempts).
+- Main reason: <one sentence, plain>.
+- After the top <n> fixes, expected capacity: ~<x> users (estimate, needs a retest).
+```
+
+### 2. Where it breaks (map by business flow)
+
+One row per business flow / journey step. Status: OK (meets target), SLOW (works but over the target), FAILING (errors), BROKEN DATA (integrity problem).
+
+```
+Flow / step                         Status        Starts at   What the user sees                      Issue
+Login + open dashboard              OK            -           -                                        -
+Sales Invoice list                  SLOW          150 users   list takes 3 s to load                   LT-004
+Create Delivery Note → Submit       FAILING       180 users   "Document has been modified" / error     LT-001
+Make Sales Invoice from DN          BROKEN DATA   contention  same DN billed twice                     LT-002
+Morning DNC check (corporate)       SLOW          spike       first 2 minutes take 8–10 s              LT-003
+```
+
+### 3. Issue cards (one per issue, most severe first)
+
+```
+LT-001  Submitting a Delivery Note fails under load            Severity: HIGH
+────────────────────────────────────────────────────────────────────────────
+WHAT IS HAPPENING (plain)
+  When more than ~180 technicians submit Delivery Notes at the same time,
+  about 4 in 100 submissions fail with an error. The user has to retry.
+  Below 150 users this does not happen.
+
+WHO / WHEN
+  Technicians on franchise sites, at peak (morning route start).
+
+WHERE IN THE SYSTEM (developer)
+  App/file : pushplastic/hooks/delivery_note.py
+  Function : update_route_status()  (runs on Delivery Note on_submit, line 42)
+  Endpoint : frappe.desk.form.save.savedocs (action Submit)
+  Evidence : 412 x QueryDeadlockError in run lt-20261126-b stage Step @180 users;
+             Innodb_row_lock_waits 40/s; deadlock trace: results/.../deadlock.txt
+
+WHY (plain, then technical)
+  Every submission updates the same shared record, so submissions queue behind
+  each other and some time out.
+  Technical: on_submit does UPDATE on one Route row for all technicians → row-lock
+  contention → deadlocks (two transactions waiting on each other).
+
+FIX
+  1. Move the route-status update to a background job:
+       frappe.enqueue("pushplastic.route.update_status", route=doc.route,
+                      enqueue_after_commit=True, deduplicate=True, job_id=f"route-{doc.route}")
+  2. Or update with a single atomic query instead of get_doc().save():
+       frappe.db.sql("UPDATE `tabRoute` SET done = done + 1 WHERE name=%s", doc.route)
+  Effort: ~1–2 h. Risk: low (status becomes eventually consistent, seconds).
+
+HOW TO VERIFY
+  Re-run:  locust -f journeys/contention_dn.py -u 50 -r 50 -t 3m
+  Pass if: 0 QueryDeadlockError, DN submit p95 < 2 s at 180 users.
+
+EXPECTED GAIN
+  DN submit failures 4% → ~0%; breaking point ~180 → ~300+ users (estimate).
+```
+
+Rules for cards:
+- **Where** must name the app, file, function and line when source is available. Without source, name the endpoint/DocType/Server Script and say "source not available".
+- **Fix** must be concrete: a code change, a setting (with its Desk path, e.g. *Selling Settings → Sales Update Frequency → Daily*), a Server/Client Script change, an index (`ALTER TABLE ... ADD INDEX` or "tick *Index* on field X in Customize Form"), or server config (gunicorn workers, RAM). Prefer Desk-configurable fixes when they solve it equally well.
+- Give the **trade-off** of each fix in one line.
+- If the cause is not certain, say so and list the next check that would confirm it. Never present a guess as fact.
+- Infrastructure limits (RAM, CPU, too few workers) are issues too, with the sizing needed: "Needs ~2 GB more RAM, or reduce gunicorn workers from 5 to 3."
+
+### 4. Fix plan
+
+```
+Order  Issue   Fix (short)                                 Effort   Gain                     Who
+1      LT-002  Block double billing of DN (validation)    1 h      stops duplicate invoices  Dev
+2      LT-001  Enqueue route status update                 2 h      failures → 0, +60% users  Dev
+3      LT-004  Index customer + posting_date on SI         10 min   list 3 s → 0.4 s          Dev/Desk
+4      LT-003  Cache DNC response for 5 min                1 h      morning spike 8 s → 0.5 s Dev
+5      -       Gunicorn workers 3 → 5 (RAM allows)         5 min    +40% throughput           Server
+Fix data-integrity issues first, then failures, then slowness, then infrastructure.
+```
+
+### 5. What was tested
+
+Plain list: flows covered, max users reached, test duration, what was **not** tested and why (e.g. "Payment gateway not tested: mocked"). Link to `report.md` (full technical report) and `issues.md` for details.
+
+### 6. Retest offer
+
+End with: "Fix any of these and say `retest LT-001` (or `retest all`). I will re-run only the affected tests and show before → after as ratios."
 
 ## Phase 9: Cleanup
 
