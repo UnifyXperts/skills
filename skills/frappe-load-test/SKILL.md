@@ -1,6 +1,6 @@
 ---
 name: frappe-load-test
-description: Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given scenarios, run them until it breaks, and report results and issues.
+description: "Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given scenarios, run them until it breaks, and report results and issues."
 ---
 
 # Load & Stress Test Any App
