@@ -37,6 +37,64 @@ Collect, asking only for what is missing:
 - Load numbers if known (users, peak hour, growth target). If unknown, use **tiers**: S = 50 users, M = 500, L = 5,000, XL = 20,000+. The breakpoint test finds real capacity regardless.
 - SLOs if known. Defaults: p95 read 800 ms, write 2,000 ms, report 5,000 ms, error rate < 1%.
 
+## Phase 0.5: Size the target
+
+Run on the target and record the results in `app-map.md`:
+
+```bash
+nproc; free -m; swapon --show; df -h /
+grep -E "workers|threads|timeout" /etc/supervisor/conf.d/*.conf 2>/dev/null || systemctl cat 'frappe-*' 2>/dev/null | grep -E "workers|timeout"
+mysql -e "SHOW VARIABLES WHERE Variable_name IN ('innodb_buffer_pool_size','max_connections')"
+redis-cli info memory | grep used_memory_human
+```
+
+Derive and show:
+- **Estimated web concurrency:** about gunicorn workers × 1 (sync) or workers × threads (gthread). Requests beyond that queue up.
+- **Free RAM:** total minus (MariaDB buffer pool + about 150 MB per gunicorn worker + about 120 MB per RQ worker + Redis). Under 200 MB free means the target is RAM-bound before it is CPU-bound.
+- **Scaled test plan.** Replace the fixed tiers with values sized to the machine:
+
+| Target RAM | Start step | Step size | Max users | Soak length |
+|---|---|---|---|---|
+| ≤ 1 GB | 2 | +2 | 50 | 30 min |
+| 2–4 GB | 5 | +10 | 300 | 1 h |
+| 8–16 GB | 20 | +50 | 2,000 | 2 h |
+| 32 GB+ | 100 | +100–500 | 20,000+ | 4 h |
+
+These are starting values only. The breakpoint test finds the real limit.
+
+**Small-machine rules (≤ 2 GB):**
+- Warn the user before testing that out-of-memory is likely, and that MariaDB may be killed by the OOM killer.
+- Run the soak only after the breakpoint is known, at 50% of it.
+- Run report and PDF tests at a concurrency of 1–3 only.
+- Confirm that a snapshot exists. An OOM can corrupt in-flight writes.
+
+## Resource guard (all targets)
+
+Besides the latency/error guard, stop the run when the target is about to run out of memory.
+
+1. Start the Locust master with its web UI so the run can be stopped remotely: `locust ... --master --autostart --autoquit 10` (no `--headless`).
+2. Run `monitor/guard.sh` on the target. It stops the run through the master's `/stop` endpoint.
+
+```bash
+#!/usr/bin/env bash
+# monitor/guard.sh: usage: LT_MASTER_URL=http://<master-ip>:8089 ./guard.sh
+MIN_AVAIL_MB=${MIN_AVAIL_MB:-150}
+MAX_SWAP_MB=${MAX_SWAP_MB:-256}
+MAX_LOAD=${MAX_LOAD:-$(( $(nproc) * 4 ))}
+while sleep 3; do
+  avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  swap=$(awk '/SwapTotal/ {t=$2} /SwapFree/ {f=$2} END {print int((t-f)/1024)}' /proc/meminfo)
+  load=$(cut -d' ' -f1 /proc/loadavg | cut -d. -f1)
+  if (( avail < MIN_AVAIL_MB || swap > MAX_SWAP_MB || load > MAX_LOAD )); then
+    echo "$(date -Is) GUARD STOP avail=${avail}MB swap=${swap}MB load=${load}" | tee -a guard.log
+    curl -s "$LT_MASTER_URL/stop" >/dev/null
+    break
+  fi
+done
+```
+
+The report records the reason for every stop (latency, errors or a resource limit) and the user count at that moment. A resource stop is the breaking point for that machine, and its cause goes into the issues register (for example "RAM-bound at 18 users: MariaDB buffer pool + 3 gunicorn workers exceed 1 GB").
+
 ## Phase 1: Discover the app
 
 Produce `loadtest/app-map.md` and `loadtest/app-map.json`. Use source when available, and the site API otherwise. Cover every item below and mark each one found / none / not checked.
