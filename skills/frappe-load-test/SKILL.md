@@ -223,6 +223,7 @@ Flag each hit with file:line as a **candidate issue**, to be confirmed or dismis
 - `frappe.cache` misuse: no expiry, or a full rebuild on every request.
 - `ignore_permissions` missing on bulk background work, or `permission_query_conditions` doing subqueries.
 - PDF generation or large exports in the request path instead of enqueued.
+- **Settings that serialize writes** (check on the site, not in code): Selling Settings `sales_update_frequency = Each Transaction` (updates the Company row on every submit); one shared naming series for all users; Stock Settings `auto_insert_price_list_rate_if_missing`; heavy Notifications or Assignment Rules on hot DocTypes; `track_changes` on hot DocTypes. Report each one as an issue, with the setting to change and the trade-off.
 
 ### Output: app map
 
@@ -345,6 +346,10 @@ Creates `lt-*` users per company/role with User Permissions and API keys. Writes
 
 Creates the LT masters the journeys need (derived from the Link fields of the journey DocTypes), plus enough volume to match production row counts on hot tables if the DB is small. For contention tests, deliberately scarce resources (low stock, low credit limit).
 
+At scale (10k+ records), seed with `frappe.model.document.bulk_insert(doctype, generator, chunk_size=1000, commit_chunks=True)` and `frappe.flags.in_import = 1`, not with one `insert()` per record. Write the scale used (counts per master) to `sites/<site>/loadtest.json`, and have the journeys read it so the seed and the test always agree.
+
+**Naming-series contention is a variable, not an accident.** Run the write tests twice: once with the site's real naming setup, and once with per-branch/per-user series (e.g. `SINV-.branch.-.######` with a `branch` field set per user). If the per-branch run is much faster, a shared naming series is the bottleneck. Report it, with the fix.
+
 ### locust/common.py
 
 Frappe client and abort guard:
@@ -434,6 +439,31 @@ def _on_init(environment, **_):
 ```
 
 Abuse tests pass `expect=(400, 403, 404, 409, 417)`, so a correct rejection counts as a success and a 500 counts as a failure.
+
+**Use the desk APIs for UI journeys.** `frappe.client.insert` skips work that the browser triggers. For any journey that stands for a human in Desk, call the same endpoints as the network tab (pattern from `frappe/caffeine`):
+
+```python
+    def savedocs(self, doc, action="Save", label=None):          # action: Save | Submit | Cancel
+        res = self.call("frappe.desk.form.save.savedocs", label=label or f"{doc['doctype']} {action}",
+                        doc=json.dumps(doc), action=action)
+        return None if res is None else self._last_docs
+    def getdoc(self, doctype, name, label=None):
+        return self.call("frappe.desk.form.load.getdoc", label=label or f"getdoc {doctype}", doctype=doctype, name=name)
+    def list_view(self, doctype, page_length=20, filters=None):
+        args = {"doctype": doctype, "fields": ["*"], "filters": filters or [], "order_by": f"`tab{doctype}`.creation desc",
+                "start": 0, "page_length": page_length, "view": "List", "with_comment_count": 1}
+        self.call("frappe.desk.reportview.get", label=f"list {doctype}", **args)
+        self.call("frappe.desk.reportview.get_count", label=f"count {doctype}", doctype=doctype, filters=filters or [], fields=[], distinct=False, limit=1001)
+    def make_mapped(self, mapper_method, source_name, label=None):
+        return self.call("frappe.model.mapper.make_mapped_doc", label=label or mapper_method.rsplit(".", 1)[-1],
+                         method=mapper_method, source_name=source_name)
+```
+
+- New docs sent to `savedocs` need `__islocal: 1`, `__unsaved: 1` and a temporary `name` such as `new-<doctype-slug>-<random>`. Child rows need the same, plus `parent`, `parentfield`, `parenttype` and `idx`.
+- `savedocs` returns the saved doc in the response's `docs[0]`. Keep the raw response body in `_check` and expose `docs`.
+- Keep `frappe.client.*` / `/api/resource` for **API-integration** journeys. Label each journey `ui` or `api` in `workload.yaml`.
+- **Site header:** send `X-Frappe-Site-Name: <site>` so the base URL can be an IP:port. This hits one bench's gunicorn directly and skips DNS and nginx when you need to isolate them.
+- **Sessions vs API keys:** UI journeys may log in with `/api/method/login` once per user (in `on_start`) and reuse the `sid` cookie. Session handling is part of the real cost. API journeys use token auth.
 
 ### locust/payloads.py
 
@@ -576,6 +606,44 @@ Sizing: roughly 500–2,000 `FastHttpUser`s per core with realistic think time. 
 
 **Root cause:** for the 5 slowest or most-failing endpoints, rerun them at light load with Frappe **Recorder** on (Desk → Recorder, or `frappe.recorder.start` / `stop`). Capture SQL count, duplicate queries and slow queries per request, then map them back to source file:line.
 
+### Deep profiling (bench host access)
+
+When you have shell access to the target bench, add these to every load stage (technique from `frappe/caffeine`):
+
+- **py-spy** on gunicorn and RQ workers: `py-spy record --pid <pid> --subprocesses --format raw -o web.pyspy`. Rank functions by CPU share. Group the samples into app code, DB driver (`pymysql`/`MySQLdb`), Redis and framework.
+- **MariaDB slow log for the run only:** `SET GLOBAL slow_query_log=1, long_query_time=0.2, log_output='FILE', slow_query_log_file='<run>/slow.log'` at start, and `slow_query_log=0` at the end. Normalize the queries (strip literals), then rank by total time.
+- **Row-lock waits** during the run: `information_schema.INNODB_LOCK_WAITS` (MariaDB) or `performance_schema.data_lock_waits`.
+- **Redis:** `INFO commandstats` and `used_memory` before and after the run, reported as the delta in calls per command and cache memory growth. Also the RQ queue lengths and `rq:failed:*` counts.
+- **CPU steal** from `/proc/stat`. Over about 5% on a cloud VM means noisy neighbours: results are not comparable between runs.
+- **Error Log export** for the run window (`creation >= run_start`).
+
+**Recorder row-scaling profile.** Run each write journey with 1 user, no think time, and Recorder on, twice: with 1 child row and with 11. Then, per endpoint:
+- queries per request (1 row) = the fixed cost
+- (queries at 11 rows - queries at 1 row) / 10 = **queries per child row**. Anything above about 2 per row is an N+1. Report it with the call site from the recorder stack.
+
+Use `capture_doc_events=False, explain=False`, and export the recorder requests yourself, without `recorder.stop()`, which queues an EXPLAIN for every query.
+
+### Standard benchmark mode (frappe/caffeine)
+
+When the user wants to **compare hardware, server tuning, or Frappe/ERPNext versions**, not test a custom app, use Frappe's own benchmark instead of generating one:
+
+```bash
+bench get-app https://github.com/frappe/caffeine && bench new-site lt-bench.local --install-app erpnext --install-app caffeine
+bench --site lt-bench.local setup-loadtest-data            # options: --n-warehouses --users-per-warehouse --n-items
+k6 run --vus 100 --duration 10m -e BASE_URL=http://127.0.0.1:8000 -e SITE=lt-bench.local apps/caffeine/caffeine/loadtest/script.js
+# profiled runs and A/B compare (stop the bench web/worker processes first; the harness starts its own):
+H=apps/caffeine/caffeine/loadtest/harness/lt.py
+./env/bin/pip install py-spy
+./env/bin/python $H reset --bench . --site lt-bench.local --save
+./env/bin/python $H load --bench . --site lt-bench.local --label base --reset --duration 10m --vus 20
+./env/bin/python $H compare logs/loadtest/<base> logs/loadtest/<new>
+```
+
+- It needs a **fresh site** (it creates its own company) and k6.
+- Reference result: about 130K transactions/hour with P90 < 1 s on 16 vCPU / 32 GB (v16). Use it only to check the order of magnitude.
+- Run it on a client's staging hardware as a **platform baseline** before the custom-app tests. If the platform baseline is already low, the problem is the server or its config, not the app.
+- caffeine is AGPL-3.0. Use it as a tool; don't copy its code into client apps.
+
 ## Phase 6: Run ladder
 
 Smoke → Baseline → Load → Spike → Contention → Abuse → Step/breakpoint → Mixed → Soak → (Resilience with approval).
@@ -639,6 +707,14 @@ Static-scan candidates that the load results did not confirm are listed as **Inf
 6. Error taxonomy by `exc_type`.
 7. Integrity results.
 8. Top issues (from the register), ranked fixes, and the expected gain from each.
+
+### Reporting conventions
+
+- **Headline capacity metric:** business transactions per hour (one submitted document = one transaction) **while P90 stays under the SLO**, alongside the peak throughput with no latency limit.
+- Report **write p95 per minute** across a run, to show drift during soak tests.
+- Report speedups and slowdowns as **ratios**, never percentages: latency `before / after`, throughput `after / before` (e.g. "submit is 1.8x faster").
+- In comparisons, list **regressions first**, then improvements.
+- For A/B runs on hardware you control (not cloud VMs), reduce noise: fixed CPU governor (`performance`), turbo off, the same data snapshot (reset before each run), and the same gunicorn worker/thread count. Note which of these you could not control.
 
 ### `baseline.json`
 
