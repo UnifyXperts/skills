@@ -95,6 +95,84 @@ done
 
 The report records the reason for every stop (latency, errors or a resource limit) and the user count at that moment. A resource stop is the breaking point for that machine, and its cause goes into the issues register (for example "RAM-bound at 18 users: MariaDB buffer pool + 3 gunicorn workers exceed 1 GB").
 
+## Checkpoints (mandatory)
+
+The skill never runs load without the user's explicit approval of the numbers. It never guesses a value silently: every default is shown and confirmed.
+
+### Checkpoint 1: Intake questions (before discovery)
+
+Ask with the question tool (AskUserQuestion in Claude Code), at most 4 per round, with the recommended option first. Skip a question only when the user already answered it.
+
+1. **Target:** site URL(s), whether it is staging, and whether it shares a host with live sites.
+2. **Scope:** whole app, specific modules/DocTypes, or specific APIs. Mode: auto / my scenarios / both.
+3. **Real users:** total users, concurrent at peak, peak window (e.g. 8:00–8:15), roles and their mix.
+4. **Volume:** transactions per user per day, items per document, data size in production.
+5. **Load level:** expected peak (1x), growth target (e.g. 2x/5x), or "find the max".
+6. **SLOs:** p95 targets for read/write/report and max error rate. Offer the defaults (800 ms / 2 s / 5 s / 1%) as one option.
+7. **Limits:** max test duration, allowed time window, data to avoid, integrations to mock, and whether a snapshot restore is acceptable.
+8. **Test types:** all, or pick from smoke/baseline/load/spike/step/soak/contention/abuse/mixed/resilience.
+
+### Checkpoint 2: Pre-flight plan (after discovery + sizing, before any load)
+
+Show this plan and **wait for an explicit "go"**. Recompute and show it again after any change.
+
+```
+PRE-FLIGHT PLAN: <app> on <site>          run_id: <id>
+Target        : <url> | <vCPU> vCPU, <RAM> GB, swap <x> | gunicorn <w>x<t> | RQ <n> | DB buffer <x>
+Generator     : <host>, <cores> cores, est. max <N> users
+Scope         : <n> DocTypes, <n> APIs, <n> reports, <n> jobs (auto <a>, user <u>)
+Real-world    : <users> users, <peak concurrent> at peak, <window>
+Derived load  : <RPS avg> avg / <RPS peak> peak | read:write <r:w>
+SLOs          : p95 read <x> | write <x> | report <x> | errors < <x>%
+Guards        : stop at errors > <x>% or p95 > <x> ms or free RAM < <x> MB or swap > <x> MB or load > <x>
+Data          : seed <n> users, <n> masters (LT- prefix) | snapshot: <path> | mute_emails: on | mocked: <list>
+
+Stage        Users (start→max)  Step   Spawn/s  Duration  Pass if
+Smoke        1→3                -      1        2m        0 errors
+Baseline     <x>                -      <x>      10m       record p50/p95
+Load         <x> (1x)           -      <x>      30m       SLOs met
+Spike        0→<x>              -      <x>      15m       recover < <x>s
+Contention   <x> on 1 record    -      <x>      5m        no duplicates, no corruption
+Abuse        <x>                -      <x>      5m        no 500s
+Step         <x>→<max>          +<x>   <x>      until guard   find breaking point
+Mixed        <x>                -      <x>      30m       SLOs met
+Soak         <x> (60–80%)       -      <x>      <x>h      no drift, no leak
+Resilience   needs separate approval
+
+Total time ≈ <x> h | Risk notes: <OOM likely / shared host / Frappe Cloud approval / ...>
+Reply: go / change <field> / skip <stage>
+```
+
+### Checkpoint 3: After every stage
+
+Print this before starting the next stage, and wait for "continue" unless the user said "run all":
+
+```
+STAGE RESULT: <stage>                    run_id/<stage>
+Users       : planned <x> | reached <x> | spawn <x>/s | duration <x> (planned <x>)
+Throughput  : <x> RPS avg, <x> peak | <x> transactions/h | <x> requests total
+Latency p95 : read <x> | write <x> | report <x>   (SLO <x>/<x>/<x>)  → PASS/FAIL
+Errors      : <x>% | top: <exc_type> <n>, <exc_type> <n>
+Stopped by  : completed | latency guard | error guard | RAM guard | load guard (at <x> users)
+Target peak : CPU <x>% | free RAM <x> MB | swap <x> MB | DB threads <x> | lock waits <x>/s | RQ backlog <x>
+Integrity   : PASS/FAIL (<checks failed>)
+New issues  : LT-0xx <title> [sev], ...
+Next        : <next stage> at <users> users. Continue? (continue / change / stop)
+```
+
+### Final summary (top of report.md, and in chat)
+
+```
+SUMMARY: <app> on <site> (<hardware>)
+Tested       : <stages run> | max users reached <x> | total requests <x> | total time <x>
+Capacity     : breaks at <x> users / <x> RPS (<first failure mode>, <first saturated resource>)
+At SLO       : <x> transactions/h while p90 < <x> | headroom vs target: <x>x
+Verdict      : READY / READY WITH FIXES / NOT READY for <target users>
+Top issues   : 1. ... 2. ... 3. ...
+Integrity    : <pass/fail counts>
+Not tested   : <skipped items + reasons>
+```
+
 ## Phase 1: Discover the app
 
 Produce `loadtest/app-map.md` and `loadtest/app-map.json`. Use source when available, and the site API otherwise. Cover every item below and mark each one found / none / not checked.
