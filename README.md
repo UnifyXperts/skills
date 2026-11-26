@@ -1,0 +1,37 @@
+# UnifyXperts Claude Skills
+
+Skills for Claude Code and other agents that read `SKILL.md`.
+
+## Install
+
+All skills, global:
+
+```bash
+npx skills add UnifyXperts/claude-skills -g -a claude-code -y
+```
+
+One skill:
+
+```bash
+npx skills add UnifyXperts/claude-skills --skill <name> -g -a claude-code -y
+```
+
+Start a new Claude Code session after you install.
+
+## Skills
+
+| Skill | Use |
+|---|---|
+| `frappe-load-test` | Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given… |
+| `frappe-wiki-migration` | Migrate Frappe Wiki v3 pages (Wiki Document tree) from one Frappe Cloud site to another without SSH or GitHub, using Server Scripts,… |
+| `meeting-action-items` | Turn a meeting transcript (Teams/Zoom/Fathom/docx) into detailed, owner-by-owner action items grouped by topic, with context, open… |
+| `skill-github-issue` | How to create bug reports and feature requests for frappe/erpnext and frappe/frappe GitHub repositories, including structure,… |
+| `skill-helpdesk-ticket` | How to create support/helpdesk tickets for Frappe and ERPNext issues, including the template structure, functional writing conventions,… |
+| `unifyxperts-requirements-doc` | Write ERPNext implementation Requirements Documents in the UnifyXperts structure, voice and brand. Use when drafting, extending,… |
+| `unifyxperts-uat-checklist` | Create or update ERPNext UAT checklists (.xlsx) for any UnifyXperts client and module from training/meeting recordings, in the… |
+
+## Add or update a skill
+
+1. Put the skill in `skills/<name>/SKILL.md`. The folder name must match `name:` in the front matter.
+2. Quote `description:` if it contains `: `.
+3. Commit and push.

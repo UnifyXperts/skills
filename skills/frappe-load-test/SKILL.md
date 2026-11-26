@@ -1,5 +1,5 @@
 ---
-name: frappe-load-test
+name: "frappe-load-test"
 description: "Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given scenarios, run them until it breaks, and report results and issues."
 ---
 
@@ -571,7 +571,7 @@ Severity:
 
 Static-scan candidates that the load results did not confirm are listed as **Info**, with the reason.
 
-### `report.md`
+### `report.md` (offer it as a doc to share)
 
 1. Scope, app summary, environment, rate-limit decision, generator size, scale-down caveats.
 2. Coverage matrix summary: capabilities found vs tested vs skipped (with reasons).
