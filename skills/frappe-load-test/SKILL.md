@@ -29,7 +29,7 @@ Primary tool: **Locust** (Python, distributed master/worker, `FastHttpUser`). Fr
 
 ## Phase 0: Scope
 
-Collect, asking only for what is missing:
+Collect through **Checkpoint 1** below. Show every default and have it confirmed; never apply one silently:
 - App(s) under test, and where the source is: bench path (`apps/<app>`), GitHub repo, or none (API-only discovery).
 - Target staging site(s) and topology (single site, multi-site same bench, multi-bench, corporate + satellites).
 - Mode: `auto`, `user`, or `both` (default `both`).
