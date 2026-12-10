@@ -37,4 +37,4 @@ Start a new Claude Code session after you install.
 
 1. Put the skill in `skills/<name>/SKILL.md`. The folder name must match `name:` in the front matter.
 2. Quote `description:` if it contains `: `.
-3. Commit and push.
+3. Commit and push to `develop`. A workflow then opens a pull request to `main`. Nobody pushes to `main` directly.
