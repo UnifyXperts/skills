@@ -7,13 +7,13 @@ Skills for Claude Code and other agents that read `SKILL.md`.
 All skills, global:
 
 ```bash
-npx skills add UnifyXperts/claude-skills -g -a claude-code -y
+npx skills add UnifyXperts/skills -g -a claude-code -y
 ```
 
 One skill:
 
 ```bash
-npx skills add UnifyXperts/claude-skills --skill <name> -g -a claude-code -y
+npx skills add UnifyXperts/skills --skill <name> -g -a claude-code -y
 ```
 
 Start a new Claude Code session after you install.
