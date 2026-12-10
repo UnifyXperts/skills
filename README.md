@@ -23,6 +23,7 @@ Start a new Claude Code session after you install.
 | Skill | Use |
 |---|---|
 | `frappe-load-test` | Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given… |
+| `frappe-wiki-git-sync` | Keep the user docs of a Frappe app as Markdown in its GitHub repo and publish them to a Frappe Wiki v3 space with Git Sync: page format,… |
 | `frappe-wiki-images` | Add or replace screenshots and images on live Frappe Wiki v3 pages for any client site: fill placeholders, refresh outdated images,… |
 | `frappe-wiki-migrate` | Move Frappe Wiki v3 pages from one Frappe Cloud site to another without SSH or GitHub, using Server Scripts, System Console and a Ch… |
 | `frappe-wiki-pages` | Write client-facing ERPNext wiki pages (Markdown) with flowcharts and GL tables from training transcripts or SOPs, for any client Fr… |
