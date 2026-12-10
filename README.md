@@ -24,6 +24,7 @@ Start a new Claude Code session after you install.
 |---|---|
 | `frappe-load-test` | Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given… |
 | `frappe-wiki-migration` | Migrate Frappe Wiki v3 pages (Wiki Document tree) from one Frappe Cloud site to another without SSH or GitHub, using Server Scripts,… |
+| `frappe-wiki-pages` | Write client-facing ERPNext wiki pages (Markdown) with flowcharts and GL tables from training transcripts or SOPs, for any client Fr… |
 | `meeting-action-items` | Turn a meeting transcript (Teams/Zoom/Fathom/docx) into detailed, owner-by-owner action items grouped by topic, with context, open… |
 | `skill-github-issue` | How to create bug reports and feature requests for frappe/erpnext and frappe/frappe GitHub repositories, including structure,… |
 | `skill-helpdesk-ticket` | How to create support/helpdesk tickets for Frappe and ERPNext issues, including the template structure, functional writing conventions,… |
