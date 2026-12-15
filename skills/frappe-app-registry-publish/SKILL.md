@@ -1,6 +1,6 @@
 ---
 name: "frappe-app-registry-publish"
-description: "Open source a Frappe app and list it in Frappe's app registry (Marketplace v2, the frappe/marketplace GitHub repo that Pilot reads for get-app): clean the app, run the registry's schema and Semgrep checks locally, open the registry pull request from a fork, and add a workflow that lists each new release automatically. Use when the user wants an app in frappe/marketplace, in Pilot's Marketplace, or installable with Pilot's get-app."
+description: "Open source a Frappe app and list it in Frappe's app registry (Marketplace v2, the frappe/marketplace GitHub repo that Pilot reads for get-app): clean and audit the app (code security, setup page, outside APIs, install and uninstall), run the registry's schema and Semgrep checks locally, open the registry pull request from a fork, and add a workflow that lists each new release automatically. Use when the user wants an app in frappe/marketplace, in Pilot's Marketplace, or installable with Pilot's get-app."
 ---
 
 # Open source a Frappe app and list it in Frappe's app registry (v2)

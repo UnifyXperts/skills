@@ -1,6 +1,6 @@
 ---
 name: "frappe-cloud-marketplace-publish"
-description: "Open source a Frappe app and list it on the Frappe Cloud Marketplace (v1, the listing in the Frappe Cloud dashboard): clean the code and history, license, logo, docs, community files, CI and releases, GitHub settings, then the listing kit with screenshots, Terms and Privacy pages, the audit, and new releases. Use when the user wants an app public or on the Frappe Cloud Marketplace."
+description: "Open source a Frappe app and list it on the Frappe Cloud Marketplace (v1, the listing in the Frappe Cloud dashboard): clean the code and history, audit the app (code security, setup page, outside APIs, options off by default, install and uninstall, performance), license, logo, docs, community files, CI and releases, GitHub settings, then the listing kit with screenshots, Terms and Privacy pages, the audit, and new releases. Use when the user wants an app public or on the Frappe Cloud Marketplace."
 ---
 
 # Open source a Frappe app and list it on the Frappe Cloud Marketplace (v1)

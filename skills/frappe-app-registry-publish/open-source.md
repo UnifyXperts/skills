@@ -58,7 +58,72 @@ Check: the searches find nothing.
 
 Check: the app installs and all its tests pass on a site with only Frappe and ERPNext.
 
-## 4. Logo and trademarks
+## 4. App readiness audit
+
+Review the app as a stranger will use it. Fix each problem in its own commit, with a test. Use the skills `frappe-code-review` and `frappe-app-dev` for the details.
+
+### 4.1 Code security
+
+1. Every `@frappe.whitelist` function has `methods=[...]` and a type hint on every argument. It checks the user's permission before it reads or changes a document. Search: `git grep -n -A2 "@frappe.whitelist"`.
+2. Every `allow_guest=True` endpoint, such as a webhook, checks an HMAC signature of the raw body with `hmac.compare_digest`, and rejects a missing signature. It does nothing else before that check.
+3. API keys, tokens and secrets sit in Password fields. Read them with `get_password`. They never reach an Error Log, a log DocType, a message or a response. Search the log code for the field names.
+4. No SQL built from strings or f-strings. Use `frappe.qb` or the ORM. Pass `ignore_permissions=False` to `frappe.qb.get_query` in user-facing code.
+5. No `frappe.db.commit()` inside a request, except where a test or a background job needs it.
+6. A `has_permission` hook returns `True` or `False`, never `None`.
+7. Run Semgrep with Frappe's rules on the whole app, and fix every finding on code the app owns.
+
+Check: the Semgrep scan is clean, and a test calls each guest endpoint without a signature and gets an error.
+
+### 4.2 Setup and onboarding
+
+1. Walk the setup page or the settings form as a new user on a new site, step by step. Write down each step that is unclear.
+2. Try each failure: a wrong API key, an expired token, no network, a user without the role, a missing required value. Each must show a message that says what is wrong and how to fix it.
+3. Check that what the page shows is what it saves. Reload the page after each save.
+4. Check that the page shows only options whose app is installed. An option for an optional app hides when that app is missing.
+
+Check: a test saves the setup with each choice, and the settings hold those values.
+
+### 4.3 Outside services
+
+1. Use the newest stable API version of each outside service as the default for new installs. Keep the version a setting when the service changes versions often.
+2. Read the service's release notes between the old and the new version. Fix each change that the app uses.
+3. Make every outside call have a timeout, and log the failure with the request and the response, without secrets.
+
+Check: tests cover each outside call with a fake response, including an error response.
+
+### 4.4 Options off by default
+
+1. The core flow works with no option turned on.
+2. Every feature beyond the core is a setting that starts off. Code for an option returns early when the option is off.
+3. The app installs and runs on a site without each optional app. Read optional fields with `meta.has_field` or a check of the installed apps.
+
+Check: the full test suite passes on a site with only Frappe, ERPNext and the app. Tests that need an optional app skip with a reason.
+
+### 4.5 Install, migrate and uninstall
+
+1. Install the app on a new site. The install makes every custom field, role and setting it needs.
+2. Run `migrate` twice. The second run changes nothing and shows no error.
+3. Every patch in `patches.txt` can run again without harm, and runs after the field or DocType it reads exists.
+4. Uninstall the app on a test site. Its custom fields, property setters and DocTypes go away. Add an `before_uninstall` hook when they do not.
+
+Check: install, two migrates and an uninstall finish without an error.
+
+### 4.6 Messages and logs
+
+1. Each error message names the record, the field and the value. Its title says what failed, never "Error" or "Message".
+2. A failure in a background job reaches a person: an Error Log with a clear title, and a message or a notification to the user who can fix it.
+3. Logs of outside calls have a retention, so they do not grow forever.
+
+### 4.7 Performance
+
+1. No database call inside a loop in a request. Fetch the rows in one query.
+2. Every field used in a filter of a frequent query, a list view or a report has an index in the DocType JSON.
+3. Long work, such as a sync of many orders, runs in a background job. A request returns in under a second or two.
+4. Scheduled jobs process a limited batch per run, and pick up where the last run stopped.
+
+Check: a list view and the main form of each DocType load in under a second with a thousand records.
+
+## 5. Logo and trademarks
 
 1. Never use the logo of another company as the app logo or a module icon, such as the Shopify bag or the EasyPost cube. Their brand rules forbid it.
 2. Make an original logo. Colors and a letter in the brand's color family are fine. Copy no shape that makes the trademark.
@@ -68,7 +133,7 @@ Check: the app installs and all its tests pass on a site with only Frappe and ER
 
 Check: the apps screen shows the tile, and a test checks that a user without access does not see it.
 
-## 5. License and metadata
+## 6. License and metadata
 
 1. Recommend GPL-3.0, the license of Frappe and ERPNext. Put the full text in `license.txt` (`gh api licenses/gpl-3.0 -q .body`).
 2. In `pyproject.toml`, set:
@@ -80,7 +145,7 @@ Check: the apps screen shows the tile, and a test checks that a user without acc
 
 Check: `python -m build --sdist` gives a `PKG-INFO` with `License-Expression`.
 
-## 6. Docs
+## 7. Docs
 
 1. Write a README with basic information only: what the app does, the main selling point, requirements, install, setup, options, background jobs, common problems, license. No changelog. Do not copy the layout of a competitor's README.
 2. Move the user guide to the GitHub wiki of the repository:
@@ -93,7 +158,7 @@ Check: `python -m build --sdist` gives a `PKG-INFO` with `License-Expression`.
 
 Check: every link in the README opens without a login.
 
-## 7. Community files
+## 8. Community files
 
 Add these files to the repository:
 
@@ -107,7 +172,7 @@ Add these files to the repository:
 
 Check: GitHub's community profile shows 100 percent (`gh api repos/<repo>/community/profile -q .health_percentage`).
 
-## 8. CI and releases
+## 9. CI and releases
 
 1. CI runs pre-commit, Semgrep with Frappe's rules (`https://github.com/frappe/semgrep-rules`), and the full test suite on a new site. Tests must make their own data.
 2. The release flow:
@@ -118,7 +183,7 @@ Check: GitHub's community profile shows 100 percent (`gh api repos/<repo>/commun
 
 Check: CI passes on a pull request, and the first release pull request publishes `v1.0.0`.
 
-## 9. GitHub settings (admin)
+## 10. GitHub settings (admin)
 
 Give the user these commands. They need an admin login.
 
@@ -148,9 +213,9 @@ Notes:
 
 Check: `gh api repos/$R/rulesets` lists both rulesets as active.
 
-## 10. Final checks
+## 11. Final checks
 
 1. Install the app on a new site with only Frappe and ERPNext. Run `migrate` and the full test suite.
-2. Run the onboarding or setup page as a new user, step by step.
+2. Run the onboarding or setup page as a new user, step by step, as in section 4.2.
 3. Search the repository and its wiki for client names again.
 4. Open the README, every wiki page, the license and the security policy as a visitor without a login.
