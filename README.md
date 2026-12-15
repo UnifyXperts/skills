@@ -22,6 +22,8 @@ Start a new Claude Code session after you install.
 
 | Skill | Use |
 |---|---|
+| `frappe-app-registry-publish` | Open source a Frappe app and list it in Frappe's app registry (Marketplace v2, frappe/marketplace, read by Pilot), with a workflow that lists each new release |
+| `frappe-cloud-marketplace-publish` | Open source a Frappe app and list it on the Frappe Cloud Marketplace (v1): cleanup, license, logo, docs, GitHub settings, screenshots and listing kit |
 | `frappe-load-test` | Load and stress test any Frappe/ERPNext app (or web API): auto-discover what it does, generate tests on its own plus user-given… |
 | `frappe-wiki-git-sync` | Keep the user docs of a Frappe app as Markdown in its GitHub repo and publish them to a Frappe Wiki v3 space with Git Sync: page format,… |
 | `frappe-wiki-images` | Add or replace screenshots and images on live Frappe Wiki v3 pages for any client site: fill placeholders, refresh outdated images,… |
